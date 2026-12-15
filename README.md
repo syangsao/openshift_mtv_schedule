@@ -23,13 +23,14 @@ oc mtv get plan --name single-vm-test --vms -n openshift-mtv    # per-VM phases
 oc mtv cutover plan --name single-vm-test --vm test-vm1 -n openshift-mtv
 ```
 
-Both runs finished `Succeeded`, and the not-yet-cut-over VMs stayed
+All three runs finished `Succeeded`, and the not-yet-cut-over VMs stayed
 `CopyingPaused` throughout — a single-VM cutover never touches them:
 
 | Run | Source state at cutover | Cutover path | Outcome |
 |---|---|---|---|
 | `test-vm1` | powered off beforehand | `CreateFinalSnapshot → Finalize → ConvertGuest → Completed` | done in ~5 min; destination created **Stopped** (faithful to source) |
 | `test-vm2` | **running**, guest online | `WaitForPowerOff → AddFinalCheckpoint → Finalize → ConvertGuest → Completed` | done in **4 min**; destination **auto-started, Ready 2 s after creation** |
+| `test-vm3` | powered off beforehand | `WaitForPenultimateSnapshotRemoval → Finalize → ConvertGuest → Completed` | done in **~22 min** (residual-delta re-import dominated); destination **Stopped** (faithful) |
 
 Findings:
 
@@ -42,6 +43,12 @@ Findings:
   converts and creates the destination. Of the 4-minute unavailability window,
   disk `ImageConversion` (~2.3 min) dominates; the guest was down ~3 min 40 s
   (source stopped → destination Ready).
+- A messy initial copy makes for a slow cutover: `test-vm3`'s DataVolume had
+  stalled `Paused` all day (its `DiskTransfer` only completed at 19:19 UTC),
+  so the cutover re-imported the residual delta from a `checkpoint-snapshot`
+  of the source disk — ~22 min end to end vs ~4–5 min for the clean copies.
+  If a cutover looks slow, check the `importer-*-checkpoint-snapshot-*` pod
+  and the DataVolume %: transferring slowly ≠ hung.
 - `oc mtv` is just the `kubectl-mtv` plugin (kubev2v/forklift) discovered on
   PATH: `oc` and `kubectl` both exec `kubectl-mtv <args…>` with your
   kubeconfig identity — a thin client over the Forklift CRDs, no separate
