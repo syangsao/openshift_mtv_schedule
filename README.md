@@ -8,24 +8,37 @@ This requires **MTV 5.0+** — the upgrade to `mtv-operator.v5.0.0` is what made
 per-VM cutover (`oc mtv cutover plan --vm ...`) available; earlier versions
 could only cut over an entire plan at once.
 
-## Live example — luke-syangsao-net
+## Live example — luke-syangsao-net (validated 2026-12-15)
 
-The pattern is demonstrated on the luke cluster with plan `single-vm-test`
+The pattern was demonstrated on the luke cluster with plan `single-vm-test`
 (namespace `openshift-mtv`): a **warm** migration of three VMs
 (`test-vm1`, `test-vm2`, `test-vm3`) from `vcenter01` to the OpenShift
-`host` provider. The initial copy has completed (300/300 GB) and every VM is
-in `CopyingPaused` — synced and waiting for its individual cutover:
+`host` provider. After the initial copy completed (300/300 GB, all VMs
+`CopyingPaused`), `test-vm1` was cut over alone while the other two kept
+syncing:
 
 ```bash
 oc mtv get plan --name single-vm-test -n openshift-mtv          # plan summary
 oc mtv get plan --name single-vm-test --vms -n openshift-mtv    # per-VM phases
-```
-
-From there you can cut over one VM now and defer the others:
-
-```bash
 oc mtv cutover plan --name single-vm-test --vm test-vm1 -n openshift-mtv
 ```
+
+Result: `test-vm1` walked `CreateFinalSnapshot → Finalize → ConvertGuest →
+Completed` in ~5 min (pipeline phases Cutover, ImageConversion,
+VirtualMachineCreation and WaitForFinalSnapshotConsolidation all succeeded),
+while `test-vm2`/`test-vm3` stayed `CopyingPaused` throughout — untouched by
+the single-VM cutover.
+
+Two notes from this run:
+
+- The source VM was already **powered off** on vCenter before the migration
+  (no power events anywhere in vCenter's 8 h event timeline), so the
+  destination VM was created `Stopped` — a faithful reproduction of the
+  source power state, not a failure to auto-start. To boot it:
+  `kubectl patch vm test-vm1 -n virt-linux --type=merge -p '{"spec":{"running":true}}'`
+- Because the source was off, this run exercised the cutover mechanics but
+  not the warm-sync benefit; for a true low-downtime test, cut over a VM
+  that is powered on and syncing.
 
 ## Prerequisites
 
