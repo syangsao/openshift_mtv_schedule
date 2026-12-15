@@ -58,14 +58,19 @@ Findings:
 
 ## Create and run a warm plan
 
-Example — environment variables `$PLAN`, `$SOURCE`, `$NS`; the `--vms` argument
-is a TSL query selecting VMs by name:
+Set the variables once — every step below, including the cutover, reuses
+the same plan name (substitute your own values):
 
 ```bash
-# 1. Create a warm migration plan for all VMs whose name starts with "yzamir"
-#    (TSL query used for VM selection)
+# Set once; every step below reuses them:
+export NS=openshift-mtv           # namespace holding the providers
+export SOURCE=my-vcenter          # source vCenter provider name
+export PLAN=warm-cutover-demo     # one plan name, shared by every step
+
+# 1. Create a warm migration plan for the selected VMs
+#    (TSL query selects the VMs by name)
 oc mtv create plan --name "$PLAN" --source "$SOURCE" \
-  --vms "where name ~= '^yzamir'" \
+  --vms "where name ~= '^test-vm'" \
   --migration-type warm \
   -n "$NS"
 
@@ -77,9 +82,9 @@ oc mtv start plan --name "$PLAN" -n "$NS"
 
 # ... wait until the plan reaches the "cutover" pending state (warm migration syncs in background) ...
 
-# 4. Cut over just the yzamir-01 VM to now
+# 4. Cut over just one VM to now — same $PLAN as every step above
 #    (--vm limits the cutover to specific VM(s); omitting --cutover defaults to current time)
-oc mtv cutover plan --name "$PLAN" --vm yzamir-01 -n "$NS"
+oc mtv cutover plan --name "$PLAN" --vm test-vm1 -n "$NS"
 
 # 5. Verify per-VM status
 oc mtv get plan --name "$PLAN" --vms -n "$NS"
@@ -98,8 +103,7 @@ Key mechanics (from the CLI help below):
 - `--cutover <RFC3339 timestamp>` schedules the cutover; omitting it defaults
   to immediately.
 
-<details>
-<summary><code>oc mtv cutover plan --help</code></summary>
+Reference — `oc mtv cutover plan --help`:
 
 ```text
 Trigger cutover for warm migration plans.
@@ -136,8 +140,6 @@ Examples:
   # Cutover multiple plans
   kubectl-mtv cutover plans --name plan1,plan2,plan3
 ```
-
-</details>
 
 ## Recorded incidents
 
