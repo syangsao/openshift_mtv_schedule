@@ -1,7 +1,7 @@
 # MTV incident: vSphere provider inventory unreachable after operator upgrade
 
 **Date:** 2026-12-15
-**Cluster:** OpenShift `luke-syangsao-net` (API `api-luke-syangsao-net:6443`)
+**Cluster:** OpenShift lab cluster
 **Component:** Migration Toolkit for Virtualization (MTV / Forklift), namespace `openshift-mtv`
 **Operator versions:** upgraded `mtv-operator.v2.12.11` → `mtv-operator.v5.0.0` (subscription channel `release-v5.0`) at ~15:22 UTC
 **Repo:** [openshift_mtv_schedule](../README.md)
@@ -17,7 +17,7 @@ Warning  SourceProviderNotReady      plan/test-vm-plans             The source p
 Warning  DestinationProviderNotReady networkmap/test-vm-vlan60      The destination provider does not have the Ready condition.
 ```
 
-The inventory web API (route `forklift-inventory-openshift-mtv.apps...`) returned `404`
+The inventory web API route returned `404`
 for every request against the vCenter provider UID:
 
 ```
@@ -36,11 +36,11 @@ When the new 5.0.0 controller started (~15:23 UTC) it reconciled each Provider o
 (`reQ=0`) without re-running the connection test or inventory collection:
 
 ```
-logger=provider|cf8b4 msg="Condition deleted." provider=vcenter01      type=Ready
-logger=provider|cf8b4 msg="Condition deleted." provider=vcenter01      type=ConnectionTestSucceeded
-logger=provider|cf8b4 msg="Condition deleted." provider=vcenter01      type=Validated
-logger=provider|cf8b4 msg="Condition deleted." provider=vcenter01      type=InventoryCreated
-logger=provider|cf8b4 msg="Reconcile ended."   provider=vcenter01      reQ=0
+logger=provider|cf8b4 msg="Condition deleted." provider=<vcenter-provider>   type=Ready
+logger=provider|cf8b4 msg="Condition deleted." provider=<vcenter-provider>   type=ConnectionTestSucceeded
+logger=provider|cf8b4 msg="Condition deleted." provider=<vcenter-provider>   type=Validated
+logger=provider|cf8b4 msg="Condition deleted." provider=<vcenter-provider>   type=InventoryCreated
+logger=provider|cf8b4 msg="Reconcile ended."   provider=<vcenter-provider>   reQ=0
 ```
 
 The OpenShift `host` provider recovered on its own (its collector reloads inline within
@@ -71,9 +71,9 @@ kubectl exec -n openshift-mtv deploy/forklift-controller -c inventory -- \
 
 # 4. Rule out connectivity (run from inside the cluster):
 kubectl exec -n openshift-mtv deploy/forklift-controller -c main -- \
-  getent hosts vcenter01.syangsao.lab          # resolves
+  getent hosts <vcenter-fqdn>                  # resolves
 kubectl exec -n openshift-mtv deploy/forklift-controller -c main -- \
-  curl -sk -o /dev/null -w "%{http_code}\n" https://vcenter01.syangsao.lab/sdk   # any HTTP code = reachable
+  curl -sk -o /dev/null -w "%{http_code}\n" https://<vcenter-fqdn>/sdk          # any HTTP code = reachable
 
 # 5. Rule out credentials (expect 201):
 U=$(kubectl get secret <provider-secret> -n openshift-mtv -o jsonpath='{.data.user}' | base64 -d)
@@ -81,7 +81,7 @@ P=$(kubectl get secret <provider-secret> -n openshift-mtv -o jsonpath='{.data.pa
 kubectl exec -i -n openshift-mtv deploy/forklift-controller -c main -- \
   sh -c 'IFS= read -r U; IFS= read -r P;
          curl -sk -o /dev/null -w "%{http_code}\n" -X POST -u "$U:$P" \
-         https://vcenter01.syangsao.lab/api/session' <<< $'# U\n# P'
+        https://<vcenter-fqdn>/api/session'      <<< $'# U\n# P'
 ```
 
 ## Fix
@@ -92,7 +92,7 @@ watches secrets; the change makes it log `Detected Secret change` and run connec
 
 ```bash
 NS=openshift-mtv
-for SECRET in vcenter01-p74bh vcenter01-vddk-mtrcw; do   # one per affected provider
+for SECRET in <provider-secret-1> <provider-secret-2>; do   # one per affected provider
   kubectl annotate secret "$SECRET" -n "$NS" \
     mtv.debug/retrigger="$(date +%s)" --overwrite
 done
@@ -147,7 +147,7 @@ Do **not** unarchive the plans to "refresh" them — that would restart real mig
 
 | Check | Result |
 |---|---|
-| Providers with all 4 conditions True | 3/3 (`host`, `vcenter01`, `vcenter01-vddk`) |
+| Providers with all 4 conditions True | 3/3 (`host` + two vCenter providers) |
 | Inventory API `/providers/vsphere/<uid>/...` | 200 with datastore/network data |
 | NetworkMaps | all `Ready=True` |
 | Stale `NotReady` conditions on plans/migrations | removed |
