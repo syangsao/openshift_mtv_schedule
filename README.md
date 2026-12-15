@@ -8,12 +8,12 @@ This requires **MTV 5.0+** — the upgrade to `mtv-operator.v5.0.0` is what made
 per-VM cutover (`oc mtv cutover plan --vm ...`) available; earlier versions
 could only cut over an entire plan at once.
 
-## Live example — luke-syangsao-net (validated 2026-12-15)
+## Live example — OpenShift lab cluster (validated 2026-12-15)
 
-The pattern was demonstrated on the luke cluster with plan `single-vm-test`
-(namespace `openshift-mtv`): a **warm** migration of three VMs
-(`test-vm1`, `test-vm2`, `test-vm3`) from `vcenter01` to the OpenShift
-`host` provider. After the initial copy completed (300/300 GB, all VMs
+The pattern was demonstrated on our OpenShift lab cluster with plan
+`single-vm-test` (namespace `openshift-mtv`): a **warm** migration of three
+VMs (`test-vm1`, `test-vm2`, `test-vm3`) from the vCenter source to the
+OpenShift `host` provider. After the initial copy completed (300/300 GB, all VMs
 `CopyingPaused`), VMs were cut over one at a time while the rest kept
 syncing:
 
@@ -51,7 +51,7 @@ Findings:
 
 - [`kubectl-mtv`](https://github.com/kubev2v/mtv-skills/tree/main#prerequisites) —
   the `oc mtv` / `kubectl-mtv` plugin. On this workstation it is installed in
-  `/home/syangsao/bin`, which is on `PATH`.
+  `~/bin`, which is on `PATH`.
 - A healthy MTV 5.0+ installation. Note the 5.0 upgrade itself had a failure
   mode (provider inventory unreachable until a reconcile is re-triggered),
   documented in [docs/incident-2026-12-15-vcenter-inventory-unreachable.md](docs/incident-2026-12-15-vcenter-inventory-unreachable.md).
