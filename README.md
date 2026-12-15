@@ -14,7 +14,7 @@ The pattern was demonstrated on the luke cluster with plan `single-vm-test`
 (namespace `openshift-mtv`): a **warm** migration of three VMs
 (`test-vm1`, `test-vm2`, `test-vm3`) from `vcenter01` to the OpenShift
 `host` provider. After the initial copy completed (300/300 GB, all VMs
-`CopyingPaused`), `test-vm1` was cut over alone while the other two kept
+`CopyingPaused`), VMs were cut over one at a time while the rest kept
 syncing:
 
 ```bash
@@ -23,22 +23,29 @@ oc mtv get plan --name single-vm-test --vms -n openshift-mtv    # per-VM phases
 oc mtv cutover plan --name single-vm-test --vm test-vm1 -n openshift-mtv
 ```
 
-Result: `test-vm1` walked `CreateFinalSnapshot → Finalize → ConvertGuest →
-Completed` in ~5 min (pipeline phases Cutover, ImageConversion,
-VirtualMachineCreation and WaitForFinalSnapshotConsolidation all succeeded),
-while `test-vm2`/`test-vm3` stayed `CopyingPaused` throughout — untouched by
-the single-VM cutover.
+Both runs finished `Succeeded`, and the not-yet-cut-over VMs stayed
+`CopyingPaused` throughout — a single-VM cutover never touches them:
 
-Two notes from this run:
+| Run | Source state at cutover | Cutover path | Outcome |
+|---|---|---|---|
+| `test-vm1` | powered off beforehand | `CreateFinalSnapshot → Finalize → ConvertGuest → Completed` | done in ~5 min; destination created **Stopped** (faithful to source) |
+| `test-vm2` | **running**, guest online | `WaitForPowerOff → AddFinalCheckpoint → Finalize → ConvertGuest → Completed` | done in **4 min**; destination **auto-started, Ready 2 s after creation** |
 
-- The source VM was already **powered off** on vCenter before the migration
-  (no power events anywhere in vCenter's 8 h event timeline), so the
-  destination VM was created `Stopped` — a faithful reproduction of the
-  source power state, not a failure to auto-start. To boot it:
-  `kubectl patch vm test-vm1 -n virt-linux --type=merge -p '{"spec":{"running":true}}'`
-- Because the source was off, this run exercised the cutover mechanics but
-  not the warm-sync benefit; for a true low-downtime test, cut over a VM
-  that is powered on and syncing.
+Findings:
+
+- **MTV reproduces the source power state at the destination.** Powered-off
+  source → destination created `Stopped`; running source → destination
+  auto-starts. To boot a stopped migrated VM manually:
+  `kubectl patch vm <name> -n virt-linux --type=merge -p '{"spec":{"running":true}}'`
+- For a running source, cutover gracefully stops the guest first
+  (`WaitForPowerOff`), snapshots the last delta (`AddFinalCheckpoint`), then
+  converts and creates the destination. Of the 4-minute unavailability window,
+  disk `ImageConversion` (~2.3 min) dominates; the guest was down ~3 min 40 s
+  (source stopped → destination Ready).
+- `oc mtv` is just the `kubectl-mtv` plugin (kubev2v/forklift) discovered on
+  PATH: `oc` and `kubectl` both exec `kubectl-mtv <args…>` with your
+  kubeconfig identity — a thin client over the Forklift CRDs, no separate
+  service. See [Prerequisites](#prerequisites).
 
 ## Prerequisites
 
