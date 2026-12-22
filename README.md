@@ -148,6 +148,51 @@ Examples:
   kubectl-mtv cutover plans --name plan1,plan2,plan3
 ```
 
+## Terminal UI
+
+`tui/mtv_tui.py` wraps this workflow in a curses TUI — plan list, per-VM
+cutover selection, scheduled/immediate cutover, plan start, and the provider
+repair flow from `scripts/detect.sh` / `scripts/fix.sh`. Stdlib Python only
+(3.8+), no dependencies:
+
+```bash
+python3 tui/mtv_tui.py                          # namespace defaults to openshift-mtv
+python3 tui/mtv_tui.py -n my-ns --context lab   # explicit namespace/context
+python3 tui/mtv_tui.py --mock                   # offline demo with sample data
+```
+
+| Key | Action |
+|---|---|
+| `Enter` | open selected plan → per-VM phase table |
+| `Space` | select/deselect VMs for cutover |
+| `c` | cut over selected VMs immediately (dialog offers scheduling) |
+| `s` | schedule cutover (`+Nh`, RFC3339, or empty = now) |
+| `S` | start the selected plan (warm plans prompt for cutover time) |
+| `p` | providers view: `d` runs detect.sh, `f` runs fix.sh |
+| `r` / `a` | refresh / toggle 15s auto-refresh |
+| `?` | help overlay |
+
+Architecture notes:
+
+- Reads go through `kubectl get <crd> -o json` against the Forklift CRDs —
+  stable Kubernetes contract, no parsing of colored table output. Status
+  semantics mirror `kubectl-mtv`'s `pkg/cmd/get/plan/status` package exactly
+  (condition array order decides plan status; migrations link to plans via
+  `spec.plan.uid`; disk progress sums `DiskTransfer*` pipeline phases).
+- Writes go through `oc mtv start plan` / `oc mtv cutover plan` — the same
+  documented interface as everywhere else in this repo.
+- Provider repair shells out to `scripts/detect.sh` / `scripts/fix.sh`
+  verbatim, so there is one source of truth for the remediation logic.
+- `--mock` runs the whole UI against in-memory fixtures (including simulated
+  cutover phase progression), which is also how the tests exercise it:
+
+```bash
+python3 -m unittest discover -s tests -v   # parser unit tests + PTY smoke tests
+```
+
+The smoke tests drive the real curses app in a pseudo-terminal with keystrokes
+(`tests/test_smoke.py`), so they run anywhere Python does — no cluster needed.
+
 ## Recorded incidents
 
 - [2026-12-15 — vSphere provider inventory unreachable after 5.0 operator upgrade](docs/incident-2026-12-15-vcenter-inventory-unreachable.md)
