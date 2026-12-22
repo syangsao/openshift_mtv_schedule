@@ -212,6 +212,29 @@ class TestMockFlows(SmokeTestBase):
         s.send("q")
         self.assertEqual(s.wait_exit(), 0)
 
+    def test_not_started_status_and_start_guard(self):
+        """Unstarted plans render 'NotStarted'; S starts them from the detail
+        view; already-started plans are refused in both views."""
+        s = self.spawn(["--mock"])
+        self.expect(s, "MTV Cutover Console")
+        self.expect(s, "NotStarted")  # warm-cutover-demo & cold-migration
+        s.send("j")                   # row 1: warm-cutover-demo
+        s.send("\r")
+        self.expect(s, "STATUS: NotStarted")
+        self.expect(s, "Not started yet - press S")
+        s.send("S")
+        self.expect(s, "Start warm plan 'warm-cutover-demo'")
+        s.send("\r")                 # empty = CLI default (+1h)
+        self.expect(s, "started plan 'warm-cutover-demo'")
+        self.expect(s, "(running)")  # refreshed: migration now exists
+        s.send("S")                  # guard: already started
+        self.expect(s, "already started")
+        s.send("\x1b")               # back to list (cursor at row 0)
+        s.send("S")                  # single-vm-test is running
+        self.expect(s, "already started")
+        s.send("q")
+        self.assertEqual(s.wait_exit(), 0)
+
     def test_help_and_refresh_and_autotide(self):
         s = self.spawn(["--mock"])
         self.expect(s, "MTV Cutover Console")

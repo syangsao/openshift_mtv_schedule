@@ -245,6 +245,45 @@ class TestVMStats(unittest.TestCase):
         self.assertEqual(by_name["cold1"].cutover, "cold")
 
 
+class TestNotStartedStatus(unittest.TestCase):
+    def test_no_migration_renders_not_started(self):
+        plans = mtv_tui.parse_plans(list_doc([
+            plan_item(name="fresh", uid="u1",
+                      conditions=[{"type": "Ready", "status": "True"}]),
+        ]))
+        self.assertEqual(plans[0].status, "-")   # pre-enrich: condition-derived
+        mtv_tui.enrich_plans_with_migrations(plans, [])
+        self.assertFalse(plans[0].started)
+        self.assertEqual(plans[0].status, "NotStarted")
+
+    def test_migration_marks_started_and_keeps_condition(self):
+        plans = mtv_tui.parse_plans(list_doc([
+            plan_item(name="go", uid="u1",
+                      conditions=[{"type": "Running", "status": "True"}]),
+        ]))
+        migs = mtv_tui.parse_migrations(list_doc([
+            mig_item(name="mg", uid="m1", plan_uid="u1",
+                     conditions=[{"type": "Running", "status": "True"}]),
+        ]))
+        mtv_tui.enrich_plans_with_migrations(plans, migs)
+        self.assertTrue(plans[0].started)
+        self.assertEqual(plans[0].status, "Running")
+
+    def test_existing_migration_but_not_running_is_still_started(self):
+        # A migration that exists but whose Running condition is absent (e.g.
+        # finished or stalled) still counts as "started"; the status column
+        # keeps whatever the conditions say.
+        plans = mtv_tui.parse_plans(list_doc([
+            plan_item(name="done", uid="u1", conditions=[]),
+        ]))
+        migs = mtv_tui.parse_migrations(list_doc([
+            mig_item(name="mg", uid="m1", plan_uid="u1", conditions=[]),
+        ]))
+        mtv_tui.enrich_plans_with_migrations(plans, migs)
+        self.assertTrue(plans[0].started)
+        self.assertEqual(plans[0].status, "-")
+
+
 class TestProviderParsing(unittest.TestCase):
     def test_ready_and_secret(self):
         doc = list_doc([

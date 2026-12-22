@@ -167,7 +167,7 @@ python3 tui/mtv_tui.py --mock                   # offline demo with sample data
 | `Space` | select/deselect VMs for cutover |
 | `c` | cut over selected VMs immediately (dialog offers scheduling) |
 | `s` | schedule cutover (`+Nh`, RFC3339, or empty = now) |
-| `S` | start the selected plan (warm plans prompt for cutover time) |
+| `S` | start the selected plan - unstarted plans show status `NotStarted`; already-started plans are refused; warm plans prompt for cutover time (list or detail view) |
 | `p` | providers view: `d` runs detect.sh, `f` runs fix.sh |
 | `r` / `a` | refresh / toggle 15s auto-refresh |
 | `?` | help overlay |

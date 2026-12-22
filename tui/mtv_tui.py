@@ -4,7 +4,8 @@ mtv_tui - Terminal UI for per-VM warm-migration cutovers (MTV / Forklift).
 
 Wraps the workflow documented in the repository README:
   * list migration plans and per-VM sync/cutover status
-  * start a plan (cold: immediately; warm: optional scheduled cutover)
+  * start a plan (cold: immediately; warm: optional scheduled cutover);
+    plans with no migration yet show status "NotStarted"
   * cut over one or more VMs of a warm plan, immediately or scheduled
   * inspect provider health and run the repo's detect.sh / fix.sh remediation
 
@@ -16,7 +17,8 @@ Design notes:
       - plan Ready     : some status.conditions[type=Ready].status == "True"
       - plan status    : first condition (in array order) whose type is one of
                          Failed/Succeeded/Canceled/Running/Executing and whose
-                         status is "True"; "-" otherwise
+                         status is "True"; "-" otherwise. Plans with no
+                         Migration object at all render as "NotStarted"
       - migration type : spec.type if set, else legacy spec.warm boolean
       - running migr.  : migrations whose spec.plan.uid matches the plan UID;
                          the first with conditions[type=Running].status=="True"
@@ -143,6 +145,7 @@ class PlanRow:
     disk_completed_mb: int
     disk_total_mb: int
     cutover: str          # display string: raw RFC3339 cutover, or "-"
+    started: bool = False  # a Migration object exists for this plan
     spec_vms: list = field(default_factory=list)  # [{name, id}]
 
 
@@ -311,7 +314,12 @@ def enrich_plans_with_migrations(plans, migrations):
     for p in plans:
         p.cutover = p.mtype
         m, running = migration_for_plan(migrations, p.uid)
+        p.started = m is not None
         if m is None:
+            # Never started: no Migration object exists (yet). Show an
+            # explicit status instead of the ambiguous "-" the condition
+            # walk alone would produce.
+            p.status = "NotStarted"
             continue
         total, completed, succ, fail, canc = compute_vm_stats(m)
         p.vms_total = total or p.vms_total
@@ -908,7 +916,7 @@ class App:
     def _draw_hints(self):
         hints = {
             self.VIEW_PLANS: "j/k:move  Enter:open  S:start  c:cancel-plan  p:providers  r:refresh  a:auto  ?:help  q:quit",
-            self.VIEW_DETAIL: "j/k:move  Space:select VM  c:cutover  s:schedule  Esc:back  r:refresh  ?:help  q:quit",
+            self.VIEW_DETAIL: "j/k:move  Space:select VM  c:cutover  s:schedule  S:start  Esc:back  r:refresh  ?:help  q:quit",
             self.VIEW_PROVIDERS: "j/k:move  d:detect  f:fix  Esc:back  r:refresh  ?:help  q:quit",
         }
         self._addstr(self.H - 1, 0, " " + hints[self.view], self.attrs[C_DIM],
@@ -1010,7 +1018,8 @@ class App:
                 return {"Failed": self.attrs[C_ERR], "Succeeded": self.attrs[C_OK],
                         "Canceled": self.attrs[C_WARN],
                         "Running": self.attrs[C_INFO],
-                        "Executing": self.attrs[C_INFO]}.get(cell)
+                        "Executing": self.attrs[C_INFO],
+                        "NotStarted": self.attrs[C_WARN]}.get(cell)
             if header == "VMS" and cell.startswith("-"):
                 return self.attrs[C_DIM]
             return None
@@ -1043,7 +1052,12 @@ class App:
         if plan.archived:
             mig_line += "   [ARCHIVED]"
         self._addstr(y, 1, mig_line[:self.W - 2], self.attrs[C_INFO])
-        y += 2
+        y += 1
+        if mig is None and not plan.archived:
+            self._addstr(y, 1, "Not started yet - press S to start this plan.",
+                         self.attrs[C_INFO])
+            y += 1
+        y += 1
 
         rows = self.vms_of_current_plan()
         if not rows:
@@ -1218,8 +1232,10 @@ class App:
             "PLANS VIEW",
             "  Enter   open selected plan (per-VM status)",
             "  S       start the selected plan",
-            "          (warm plans ask for a cutover time;",
-            "           empty = CLI default of +1 hour)",
+            "          (never-started plans show status",
+            "           'NotStarted'; warm plans ask for a",
+            "           cutover time, empty = CLI default +1h;",
+            "           already-started plans are refused)",
             "  p       providers view (health + fix.sh flow)",
             "",
             "PLAN DETAIL VIEW",
@@ -1227,6 +1243,7 @@ class App:
             "  c       cut over selected VMs (or whole plan)",
             "          immediately; the dialog offers scheduling",
             "  s       schedule cutover (+Nh, or RFC3339)",
+            "  S       start this plan (when NotStarted)",
             "  Esc     back to plan list",
             "",
             "PROVIDERS VIEW",
@@ -1245,13 +1262,16 @@ class App:
         self.refresh()
         self.next_tick = time.time() + self.cfg.auto_refresh
 
-    def do_start_plan(self):
-        if self.cursor >= len(self.plans):
+    def do_start_plan(self, plan):
+        if plan is None:
             return
-        plan = self.plans[self.cursor]
         if plan.archived:
             self.msg = ("plan '%s' is archived - unarchive it before starting"
                         % plan.name, True)
+            return
+        if plan.started:
+            self.msg = ("plan '%s' is already started - a migration exists, "
+                        "nothing to start" % plan.name, True)
             return
         cutover = None
         if plan.mtype == "warm":
@@ -1401,7 +1421,7 @@ class App:
             self.scroll = 0
             self.sel_vms.clear()
         elif ch == ord('S') and n:
-            self.do_start_plan()
+            self.do_start_plan(self.plans[self.cursor])
         elif ch == ord('p'):
             self.view = self.VIEW_PROVIDERS
             self.cursor = 0
@@ -1433,6 +1453,8 @@ class App:
             self.do_cutover(schedule=False)
         elif ch == ord('s'):
             self.do_cutover(schedule=True)
+        elif ch == ord('S'):
+            self.do_start_plan(self.current_plan())
         return True
 
     def _key_providers(self, ch):
